@@ -1,0 +1,20 @@
+[build]
+target = "thumbv6m-none-eabi"
+
+[target.thumbv6m-none-eabi]
+# `cargo run --release` loads the ELF over USB with picotool and starts it.
+# The device must be in BOOTSEL mode (hold the Tiny2040's BOOT button while
+# plugging in, or hold the mode button for 5 s on running firmware).
+# See scripts/picotool-load.sh for how picotool is found.
+runner = "scripts/picotool-load.sh"
+rustflags = [
+    "-C", "link-arg=--nmagic",
+    "-C", "link-arg=-Tlink.x",
+    "-C", "link-arg=-Tlink-rp.x",
+]
+
+[alias]
+# Host unit tests for the hardware-independent firmware logic.
+test-logic = "test -p retro-panel-fw-logic --target host-tuple"
+clippy-logic = "clippy -p retro-panel-fw-logic --target host-tuple --all-targets"
+

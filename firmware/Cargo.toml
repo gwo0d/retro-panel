@@ -1,0 +1,97 @@
+# RP2040 firmware for the retro panel. This is a separate cargo workspace
+# from the repository root (which excludes `firmware/`): it only builds for
+# `thumbv6m-none-eabi` (see `.cargo/config.toml`), while the root workspace
+# always builds and tests on the host.
+#
+# `logic/` holds the hardware-independent firmware policy so it can be unit
+# tested on the host: `cargo test-logic` (alias in `.cargo/config.toml`).
+[workspace]
+members = ["logic"]
+resolver = "3"
+
+[workspace.lints.rust]
+# The workspace forbids unsafe code; the firmware needs a handful of
+# reviewed `unsafe` blocks (core 1 stack, logger registration), each with a
+# targeted `#[allow(unsafe_code)]` and a SAFETY comment.
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Same rationale as the root workspace: casts between small integer types
+# are range-checked by construction.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+cast_lossless = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[package]
+name = "retro-panel-firmware"
+description = "RP2040 firmware for the retro panel: a Pimoroni Tiny2040 driving an Adafruit NeoPixel Shield (40 RGBW)."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "retro-panel-firmware"
+test = false
+bench = false
+
+[features]
+default = []
+# Replace the game director with the chain-order / colour-order test pattern.
+layout-test = []
+# Log over USB CDC-ACM serial (a "USB-serial logger" device appears on the
+# host). Off by default: the default build never touches USB.
+usb-log = ["dep:embassy-usb-logger"]
+
+[dependencies]
+retro-engine = { path = "../crates/engine" }
+retro-games = { path = "../crates/games" }
+fw-logic = { package = "retro-panel-fw-logic", path = "logic" }
+
+# `boot2-w25q080` is embassy-rp's default second-stage bootloader and the one
+# the Pico SDK selects for `pimoroni_tiny2040_2mb`
+# (PICO_BOOT_STAGE2_CHOOSE_W25Q080); it is correct for the Tiny2040's
+# Winbond W25Q16 flash. It is spelled out so the choice is visible.
+# `unstable-pac` exposes register access for the panic handler and
+# reset-reason bookkeeping, which must work without owning peripherals.
+embassy-rp = { version = "0.10.0", features = ["rp2040", "rt", "time-driver", "critical-section-impl", "boot2-w25q080", "unstable-pac"] }
+embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = "0.5.1"
+embassy-sync = "0.8.0"
+embassy-futures = "0.1.2"
+cortex-m = { version = "0.7.7", features = ["inline-asm"] }
+cortex-m-rt = "0.7.5"
+static_cell = "2.1"
+# thumbv6m has no atomic compare-and-swap; `static_cell` (and embassy) get it
+# from portable-atomic, emulated with the critical section above, which is
+# multicore-safe on the RP2040 (hardware spinlock).
+portable-atomic = { version = "1", features = ["critical-section"] }
+smart-leds = "0.4"
+log = "0.4"
+embassy-usb-logger = { version = "0.6.0", optional = true }
+
+[profile.release]
+debug = 2
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+incremental = false
+
+[profile.dev]
+# Unoptimised Rust is far too slow (and large) for the RP2040.
+opt-level = "s"
+debug = 2
+lto = "fat"
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,16 @@
+[package]
+name = "retro-panel-fw-logic"
+description = "Hardware-independent policy for the retro panel firmware: button timing, liveness supervision, entropy collection, status-LED patterns, overlays and the layout test pattern. Host-testable."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+name = "fw_logic"
+
+[dependencies]
+retro-engine = { path = "../../crates/engine" }
+
+[lints]
+workspace = true
