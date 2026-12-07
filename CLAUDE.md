@@ -73,7 +73,7 @@ To get the board into BOOTSEL, either hold BOOT while plugging it in, or hold th
 
 ## Hardware facts and assumptions
 
-- **SK6812 timing:** 800 kHz; T0H 0.3 µs, T1H 0.6 µs, ±0.15 µs; reset ≥ 80 µs.
+- **SK6812 timing:** 800 kHz; T0H 0.3 µs, T1H 0.6 µs, ±0.15 µs; reset ≥ 80 µs. The firmware's driver (embassy-rp's WS2812 PIO program) actually emits T0H 250 ns and T1H 875 ns, which is over the SK6812 window. It works on the confirmed hardware, but it's a suspect if pixels glitch (see `WireOrder` in `firmware/src/board.rs`).
 - **Logic level:** V_IH is about 3.4 V at VDD = 5 V, so the RP2040's 3.3 V data is marginal. If the display glitches, add a 74AHCT125 level shifter or run the shield at about 4.5 V.
 - **Confirmed on hardware** (with the `layout-test` build, 2026-12-06):
   - **Wire order:** GRBW (`WireOrder` in `firmware/src/board.rs`).

@@ -47,6 +47,14 @@ pub(crate) type BoardFlash = Flash<'static, FLASH, Blocking, FLASH_SIZE_BYTES>;
 /// Byte order the pixels expect on the wire: green, red, blue, white (the
 /// SK6812 RGBW convention). **Confirmed on the hardware** with the
 /// `layout-test` build (2026-12-06).
+///
+/// **Bit timing:** embassy-rp's WS2812 PIO program emits WS2812 timing
+/// (1.25 µs bits; T0H 250 ns, T1H 875 ns), not the SK6812 datasheet's
+/// (T0H 0.3 µs, T1H 0.6 µs, ±0.15 µs). T1H is 125 ns over the SK6812
+/// window. That is common practice and the panel reads it correctly, but if
+/// pixels glitch, suspect this next to the marginal 3.3 V data level. The
+/// timing is fixed inside embassy-rp, so changing it needs a custom PIO
+/// driver.
 pub(crate) type WireOrder = Grbw;
 
 // The chain layout, power model and brightness levels are shared with the
