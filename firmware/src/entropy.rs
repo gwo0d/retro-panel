@@ -128,10 +128,14 @@ pub(crate) fn gather(
 }
 
 /// Offers a sample, logging the moment a source fails its health test.
+///
+/// The sample that trips either test is the value it found too often (the
+/// repeated reading, or the window's reference value), so it is logged too:
+/// 0 or 4095 from an ADC input means the pin had drifted to a rail.
 fn offer(collector: &mut Collector, source: Source, sample: u32) {
     if let Err(failure) = collector.offer(source, sample) {
         log::warn!(
-            "entropy: {} failed its health test ({failure:?}); dropping it",
+            "entropy: {} failed its health test ({failure:?}) on reading {sample}; dropping it",
             source.name()
         );
     }
