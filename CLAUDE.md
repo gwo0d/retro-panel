@@ -33,10 +33,11 @@ The firmware in `firmware/` is a **separate cargo workspace**: the root excludes
 
 ```sh
 cargo build --release                     # also: --features layout-test | usb-log
-cargo run --release                       # flash via scripts/picotool-load.sh (board must be in BOOTSEL)
+cargo run --release                       # seal, then flash via scripts/picotool-load.sh (board must be in BOOTSEL)
 cargo clippy --release --all-targets
-cargo test-logic                          # host tests for firmware/logic (alias in .cargo/config.toml)
+cargo test-logic                          # host tests for firmware/logic and firmware/seal (alias in .cargo/config.toml)
 cargo clippy-logic
+cargo seal <elf> <out.uf2>                # seal a build into a UF2 without flashing
 cargo fmt                                 # never `cargo fmt --all` here: it reformats ../crates too
 ```
 
@@ -68,6 +69,7 @@ To get the board into BOOTSEL, either hold BOOT while plugging it in, or hold th
   - `status.rs`: drives the on-board RGB LED.
 - Cross-core primitives use `CriticalSectionRawMutex`, which is spinlock-backed. thumbv6m has no atomic read-modify-write, so atomics use load/store only and have a single writer.
 - `entropy.rs` samples the floating ADC pins GP26/28/29, the temperature sensor and the ROSC random bit. Each source has its own health monitor and earns credit only after passing a full 512-sample start-up window. Round timing, the flash unique ID and the reset cause go in as uncredited context (the ADC and CPU clocks share the crystal, so timing is not credited). A failed source degrades the status LED instead of blocking boot.
+- `redundancy.rs`: the **triple-redundant firmware image**. Flash holds three 512 KiB slots (A live at `0x10000000`, backups B and C after it). Slot A's last sector holds a 16-byte seal (image length + CRC-32); the ELF links an "unsealed" placeholder there (`memory.x`), and the `firmware/seal` host tool replaces it when it writes the UF2, which the runner does on every `cargo run`. At boot, before entropy collection, `boot_check` copies a new build into B and C, or votes on every protected sector and rewrites the odd copy out. Then `scrub_task` checks one sector per second. The policy and its power-cut tests are in `logic/src/redundancy/`. Rule: never erase a sector unless the other two copies agree, and write each backup's seal last. An unsealed image is never touched.
 - `panic.rs`, `reset.rs`: on a panic or HardFault the firmware arms the watchdog and parks, so the board resets. Watchdog scratch registers record why, and the status LED reports it on the next boot.
 - `board.rs` holds every pin and hardware constant. `firmware/logic` is the hardware-free policy (button state machine, supervisor, entropy collection, overlays, frame pacing), unit-tested on the host.
 
@@ -82,3 +84,4 @@ To get the board into BOOTSEL, either hold BOOT while plugging it in, or hold th
   Use the `layout-test` feature again if the panel is ever replaced; `firmware/README.md` explains how to read it.
 - **Current per pixel:** not published. `PowerModel::SK6812_RGBW_USB` assumes 18 mA per colour channel and 20 mA for white.
 - **GP27** is the button, so ADC1 isn't a noise source.
+- **Flash writes** go through embassy-rp's driver. It pauses core 1 and runs the operation from RAM with core 0's interrupts off, so a sector rewrite freezes both cores for about 60 ms. It re-enters XIP using a RAM copy of slot A's `BOOT2`.

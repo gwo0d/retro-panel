@@ -17,6 +17,8 @@
 //!   bootloader warning, the brightness indicator) and which one is up.
 //! * [`pacer`]: core 1's frame cadence and wake-up time.
 //! * [`layout_test`]: the chain-order / colour-order test pattern.
+//! * [`redundancy`]: the triple-redundant firmware image: seal, majority
+//!   vote, repair, provisioning and scrubbing.
 //!
 //! Run the tests on the host with `cargo test-logic` from `firmware/`.
 
@@ -31,5 +33,6 @@ pub mod entropy;
 pub mod layout_test;
 pub mod overlay;
 pub mod pacer;
+pub mod redundancy;
 pub mod status;
 pub mod supervisor;

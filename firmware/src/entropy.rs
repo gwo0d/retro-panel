@@ -70,10 +70,14 @@ impl CycleCounter {
 /// Collects entropy and returns the PRNG seed plus a report.
 ///
 /// `context` words are absorbed without credit (reset cause and so on).
-pub(crate) fn gather(res: EntropyResources, context: &[u32]) -> ([u32; 4], Report) {
+pub(crate) fn gather(
+    res: EntropyResources,
+    flash: &mut BoardFlash,
+    context: &[u32],
+) -> ([u32; 4], Report) {
     let mut collector = Collector::new();
 
-    absorb_board_identity(&mut collector, BoardFlash::new_blocking(res.flash));
+    absorb_board_identity(&mut collector, flash);
     for &word in context {
         collector.absorb_context(word);
     }
@@ -135,7 +139,7 @@ fn offer(collector: &mut Collector, source: Source, sample: u32) {
 
 /// Mixes in the flash chip's 64-bit unique ID: different on every board,
 /// but public, so it earns no entropy credit.
-fn absorb_board_identity(collector: &mut Collector, mut flash: BoardFlash) {
+fn absorb_board_identity(collector: &mut Collector, flash: &mut BoardFlash) {
     let mut uid = [0u8; FLASH_UID_LEN];
     match flash.blocking_unique_id(&mut uid) {
         Ok(()) => {

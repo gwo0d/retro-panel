@@ -14,13 +14,15 @@
 //! | [`OUTPUT_COMMANDS`]| core 0 button        | core 0 LED output      |
 //! | [`SIM_PROGRESS`]   | core 1 simulation    | core 0 supervisor      |
 //! | [`OUTPUT_PROGRESS`]| core 0 LED output    | core 0 supervisor      |
+//! | [`FLASH_PROTECTION`]| core 0 boot check, then flash scrubber | core 0 status LED |
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use fw_logic::overlay::Overlay;
+use fw_logic::redundancy::Protection;
 use retro_engine::canvas::Frame;
 
 /// Depth of the command queues. Commands come from human button presses,
@@ -69,6 +71,27 @@ pub(crate) static SIM_PROGRESS: AtomicU32 = AtomicU32::new(0);
 
 /// Bumped by the LED output task every time round its loop.
 pub(crate) static OUTPUT_PROGRESS: AtomicU32 = AtomicU32::new(0);
+
+/// How well the firmware image is protected (see [`crate::redundancy`]).
+/// Starts as `Unprotected` until the boot check has run.
+pub(crate) static FLASH_PROTECTION: SharedProtection =
+    SharedProtection(AtomicU8::new(Protection::Unprotected.to_u8()));
+
+/// A [`Protection`] in an atomic byte. Single writer (see the table above),
+/// so plain loads and stores suffice.
+pub(crate) struct SharedProtection(AtomicU8);
+
+impl SharedProtection {
+    /// The current value.
+    pub(crate) fn get(&self) -> Protection {
+        Protection::from_u8(self.0.load(Ordering::Relaxed))
+    }
+
+    /// Replaces the value. Only the single writer may call this.
+    pub(crate) fn set(&self, protection: Protection) {
+        self.0.store(protection.to_u8(), Ordering::Relaxed);
+    }
+}
 
 /// Advances a progress counter.
 ///

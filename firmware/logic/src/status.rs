@@ -6,6 +6,11 @@
 //! * **Healthy:** a soft green pulse every [`HEARTBEAT_PERIOD_MS`].
 //! * **Entropy degraded** (a noise source failed its health test, or the
 //!   pool did not fill): the same pulse in amber.
+//! * **Firmware image** (see [`crate::redundancy`]), which overrides the
+//!   two above: cyan once a corrupted sector has been repaired since boot,
+//!   blue if the image was flashed unsealed and has no redundancy, magenta
+//!   if redundancy is broken (a sector could not be repaired, or the image
+//!   fails its CRC).
 //! * **After an abnormal reset:** for the first [`RESET_NOTICE_MS`] after
 //!   boot, red blinks every [`RESET_BLINK_PERIOD_MS`] instead: one blink if
 //!   the watchdog caught a hang, two if a panic handler ran. The heartbeat
@@ -66,6 +71,8 @@ impl AbnormalReset {
     }
 }
 
+use crate::redundancy::Protection;
+
 /// Everything the status pattern depends on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Health {
@@ -73,6 +80,8 @@ pub struct Health {
     pub entropy_degraded: bool,
     /// The previous run ended abnormally.
     pub reset: Option<AbnormalReset>,
+    /// How well the firmware image is protected right now.
+    pub flash: Protection,
 }
 
 /// The status LED colour at `uptime_ms` after boot.
@@ -83,20 +92,15 @@ pub fn status_color(health: Health, uptime_ms: u64) -> Rgb8 {
         return reset_blink(reset, uptime_ms);
     }
     let level = heartbeat_level(uptime_ms);
-    if health.entropy_degraded {
+    let (r, g, b) = match health.flash {
+        Protection::Faulty => (level, 0, level),
+        Protection::Unprotected => (0, 0, level),
+        Protection::Healed => (0, level, level),
         // Amber: full red with about a third as much green.
-        Rgb8 {
-            r: level,
-            g: level / 3,
-            b: 0,
-        }
-    } else {
-        Rgb8 {
-            r: 0,
-            g: level,
-            b: 0,
-        }
-    }
+        Protection::Protected if health.entropy_degraded => (level, level / 3, 0),
+        Protection::Protected => (0, level, 0),
+    };
+    Rgb8 { r, g, b }
 }
 
 /// Groups of red blinks: `on, off, on, off, …` then dark until the period ends.
@@ -158,18 +162,34 @@ mod tests {
     fn degraded_entropy_is_amber() {
         let h = Health {
             entropy_degraded: true,
-            reset: None,
+            ..Health::default()
         };
         let c = status_color(h, HEARTBEAT_PULSE_MS / 2);
         assert!(c.r > c.g && c.g > 0 && c.b == 0);
     }
 
     #[test]
+    fn flash_protection_colours_override_entropy() {
+        let peak = |flash| {
+            let h = Health {
+                entropy_degraded: true,
+                reset: None,
+                flash,
+            };
+            status_color(h, HEARTBEAT_PULSE_MS / 2)
+        };
+        let p = HEARTBEAT_PEAK;
+        assert_eq!(peak(Protection::Healed), Rgb8 { r: 0, g: p, b: p });
+        assert_eq!(peak(Protection::Unprotected), Rgb8 { r: 0, g: 0, b: p });
+        assert_eq!(peak(Protection::Faulty), Rgb8 { r: p, g: 0, b: p });
+    }
+
+    #[test]
     fn panic_blinks_twice_hang_once() {
         let blinks = |reset| {
             let h = Health {
-                entropy_degraded: false,
                 reset: Some(reset),
+                ..Health::default()
             };
             // Count rising edges over one period.
             let mut edges = 0;
@@ -192,8 +212,8 @@ mod tests {
     #[test]
     fn reset_notice_expires_into_heartbeat() {
         let h = Health {
-            entropy_degraded: false,
             reset: Some(AbnormalReset::Hang),
+            ..Health::default()
         };
         let after = RESET_NOTICE_MS + HEARTBEAT_PERIOD_MS * 10;
         assert_eq!(status_color(h, after + HEARTBEAT_PULSE_MS / 2).r, 0);

@@ -40,8 +40,8 @@ pub(crate) type ButtonPin = Peri<'static, PIN_27>;
 /// match `memory.x`.
 pub(crate) const FLASH_SIZE_BYTES: usize = 2 * 1024 * 1024;
 
-/// The blocking flash driver type, used once at boot to read the flash
-/// chip's unique ID.
+/// The blocking flash driver type: reads the flash chip's unique ID for
+/// entropy, then keeps the redundant firmware image healthy.
 pub(crate) type BoardFlash = Flash<'static, FLASH, Blocking, FLASH_SIZE_BYTES>;
 
 /// Byte order the pixels expect on the wire: green, red, blue, white (the
@@ -111,8 +111,6 @@ pub(crate) struct EntropyResources {
     pub(crate) noise_a2: Peri<'static, PIN_28>,
     /// Floating ADC input A3 (GP29). Must stay unconnected.
     pub(crate) noise_a3: Peri<'static, PIN_29>,
-    /// The QSPI flash, read once for its unique ID (uncredited context).
-    pub(crate) flash: Peri<'static, FLASH>,
 }
 
 /// The board's peripherals, split by function and named for what they do.
@@ -131,6 +129,9 @@ pub(crate) struct Board {
     pub(crate) status_led: StatusLedResources,
     /// Boot-time entropy sources.
     pub(crate) entropy: EntropyResources,
+    /// The QSPI flash: the redundant firmware image, and the chip's unique
+    /// ID (uncredited entropy context).
+    pub(crate) flash: Peri<'static, FLASH>,
     /// The hardware watchdog.
     pub(crate) watchdog: Peri<'static, WATCHDOG>,
     /// The second CPU core.
@@ -163,8 +164,8 @@ impl Board {
                 noise_a0: p.PIN_26,
                 noise_a2: p.PIN_28,
                 noise_a3: p.PIN_29,
-                flash: p.FLASH,
             },
+            flash: p.FLASH,
             watchdog: p.WATCHDOG,
             core1: p.CORE1,
             usb: p.USB,

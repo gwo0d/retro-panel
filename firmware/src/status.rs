@@ -10,6 +10,7 @@ use embassy_time::{Duration, Instant, Ticker};
 use fw_logic::status::{Health, Rgb8, status_color};
 
 use crate::board::{STATUS_PWM_COUNTS_PER_STEP, STATUS_PWM_TOP, StatusLedResources};
+use crate::ipc::FLASH_PROTECTION;
 
 /// How often the LED colour is recomputed (50 Hz: smooth to the eye).
 const UPDATE_PERIOD: Duration = Duration::from_millis(20);
@@ -56,12 +57,14 @@ const fn duty_to_compare(duty: u8) -> u16 {
     duty as u16 * STATUS_PWM_COUNTS_PER_STEP
 }
 
-/// Drives the status LED forever according to `health`.
+/// Drives the status LED forever according to `health`, with the firmware
+/// image's protection kept up to date from [`FLASH_PROTECTION`].
 #[embassy_executor::task]
-pub(crate) async fn status_led_task(res: StatusLedResources, health: Health) -> ! {
+pub(crate) async fn status_led_task(res: StatusLedResources, mut health: Health) -> ! {
     let mut led = StatusLed::new(res);
     let mut ticker = Ticker::every(UPDATE_PERIOD);
     loop {
+        health.flash = FLASH_PROTECTION.get();
         led.set(status_color(health, Instant::now().as_millis()));
         ticker.next().await;
     }

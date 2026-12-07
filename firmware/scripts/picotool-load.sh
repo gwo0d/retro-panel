@@ -1,5 +1,10 @@
 #!/bin/sh
-# Cargo runner: load an ELF onto an RP2040 in BOOTSEL mode and run it.
+# Cargo runner: seal an ELF, load it onto an RP2040 in BOOTSEL mode, run it.
+#
+# Sealing (the `retro-panel-seal` host tool, see seal/) writes the image's
+# length and CRC into its seal and produces <elf>.uf2. The firmware needs
+# the seal to recognise a new build, copy it into the backup slots and
+# protect it; an unsealed ELF still runs, but without redundancy.
 #
 # picotool is taken from $PICOTOOL, then PATH, then the newest copy the
 # VS Code Raspberry Pi Pico extension installed under ~/.pico-sdk.
@@ -31,8 +36,13 @@ if [ -z "$picotool" ] || [ ! -f "$picotool" ] || [ ! -x "$picotool" ]; then
     exit 1
 fi
 
-# -u: skip unchanged sectors, -v: verify, -x: run after loading, -t elf.
-set -- "$picotool" load -u -v -x -t elf "$elf"
+uf2="$elf.uf2"
+manifest="$(cd "$(dirname "$0")/.." && pwd)/Cargo.toml"
+"${CARGO:-cargo}" run --quiet --manifest-path "$manifest" \
+    -p retro-panel-seal --target host-tuple -- "$elf" "$uf2"
+
+# -u: skip unchanged sectors, -v: verify, -x: run after loading, -t uf2.
+set -- "$picotool" load -u -v -x -t uf2 "$uf2"
 if [ "${PICOTOOL_DRY_RUN:-0}" = 1 ]; then
     echo "$@"
 else

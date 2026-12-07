@@ -15,9 +15,12 @@ cargo build --release                 # target/thumbv6m-none-eabi/release/retro-
 cargo run --release                   # build, then load and start it with picotool
 ```
 
-`cargo run` calls `scripts/picotool-load.sh`, which runs
-`picotool load -u -v -x -t elf <elf>`. picotool is taken from `$PICOTOOL`,
-then `PATH`, then `~/.pico-sdk/picotool/*/picotool`. The board must be in
+`cargo run` calls `scripts/picotool-load.sh`. It seals the ELF into
+`<elf>.uf2` (see below) and runs `picotool load -u -v -x -t uf2 <elf>.uf2`.
+picotool is taken from `$PICOTOOL`, then `PATH`, then
+`~/.pico-sdk/picotool/*/picotool`. The sealed UF2 can also be copied onto
+the BOOTSEL drive by hand; `cargo seal <elf> <out.uf2>` makes one without
+flashing. The board must be in
 BOOTSEL mode: hold BOOT while plugging in or pressing RESET, or hold the
 mode button for 5 s while the firmware is running.
 
@@ -33,12 +36,46 @@ cargo run --release --features layout-test
 cargo run --release --features usb-log
 ```
 
+## Self-healing firmware image
+
+The RP2040 has no ECC, so the firmware keeps three copies of itself and
+repairs whichever one disagrees with the other two. The policy is in
+`logic/src/redundancy.rs` (with host tests that cut the power mid-write);
+`src/redundancy.rs` runs it on the real flash.
+
+| Flash range             | Contents                                         |
+|-------------------------|--------------------------------------------------|
+| `0x10000000` (slot A)   | the live image; seal in its last sector (`0x1007F000`) |
+| `0x10080000` (slot B)   | backup, written by the firmware                  |
+| `0x10100000` (slot C)   | backup, written by the firmware                  |
+| `0x10180000`–end        | unused                                           |
+
+* **Sealing.** The ELF carries an "unsealed" placeholder in slot A's seal
+  sector. The `seal/` host tool replaces it with the image length and CRC-32
+  and writes a UF2. The seal tells the firmware which sectors to protect,
+  that A is intact, and whether the backups hold the same build.
+* **At boot**, before anything else: if a backup's seal matches A's, every
+  protected sector is compared across the three slots and the odd one out
+  is rewritten from the other two; then A's CRC is checked. If A holds a
+  new, intact build, it is copied into B and C first (about 2 s, once per
+  new build). An unsealed image is left alone and runs unprotected.
+* **While running**, one sector per second is checked the same way, so a
+  full pass over a 64 KiB image takes about 17 s. A repair pauses both cores
+  for roughly 60 ms.
+* **Power cuts** cannot make things worse: a sector is only erased when the
+  other two copies agree, and each backup's seal is written last. The one
+  window that stays open is a cut while a sector of A that the boot path
+  needs is being rewritten, since A is the only copy the boot ROM can run.
+
+The image must stay under 508 KiB (slot size minus the seal sector); the
+linker enforces it.
+
 ## Checks
 
 ```sh
 cargo clippy --release --all-targets  # also with --features layout-test / usb-log
-cargo test-logic                      # host unit tests for logic/ (alias)
-cargo clippy-logic                    # clippy for logic/ on the host (alias)
+cargo test-logic                      # host unit tests for logic/ and seal/ (alias)
+cargo clippy-logic                    # clippy for logic/ and seal/ on the host (alias)
 cargo fmt                             # not `--all`: that also reformats ../crates
 ```
 
@@ -81,8 +118,13 @@ Wiring assumption: a momentary switch from GP27 to GND (internal pull-up).
 |---------------------------------|-----------------------------------------------------------|
 | dim green pulse every 3 s       | healthy                                                   |
 | dim amber pulse                 | an entropy source failed its health test, or the pool did not fill |
+| dim cyan pulse                  | a corrupted flash sector was repaired since boot (logged with `usb-log`) |
+| dim blue pulse                  | the image was flashed unsealed: no redundancy             |
+| dim magenta pulse               | redundancy is broken: a sector could not be repaired, the image fails its CRC, or the boot check refused to write |
 | 1 red blink every 2 s (first minute) | previous run was reset by the watchdog (hang)       |
 | 2 red blinks every 2 s (first minute) | previous run panicked or hard-faulted              |
+
+Cyan, blue and magenta take precedence over amber.
 
 ## Layout
 
@@ -90,5 +132,7 @@ Wiring assumption: a momentary switch from GP27 to GND (internal pull-up).
 * `src/board.rs`: every pin and hardware constant.
 * `src/sim.rs`: core 1, the game director.
 * `src/panel.rs`, `src/input.rs`, `src/status.rs`, `src/watchdog.rs`: core 0 tasks.
+* `src/redundancy.rs`: boot check and scrub task for the triple-redundant image.
 * `src/entropy.rs`, `src/reset.rs`, `src/panic.rs`, `src/bootloader.rs`, `src/usb_log.rs`.
 * `logic/`: hardware-independent policy with host unit tests.
+* `seal/`: host tool that seals an ELF into a UF2.

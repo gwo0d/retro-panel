@@ -14,7 +14,9 @@ rustflags = [
 ]
 
 [alias]
-# Host unit tests for the hardware-independent firmware logic.
-test-logic = "test -p retro-panel-fw-logic --target host-tuple"
-clippy-logic = "clippy -p retro-panel-fw-logic --target host-tuple --all-targets"
+# Host unit tests for the hardware-independent firmware logic and the seal tool.
+test-logic = "test -p retro-panel-fw-logic -p retro-panel-seal --target host-tuple"
+clippy-logic = "clippy -p retro-panel-fw-logic -p retro-panel-seal --target host-tuple --all-targets"
+# Seal a firmware ELF into a UF2: `cargo seal <elf> <out.uf2>`.
+seal = "run -q -p retro-panel-seal --target host-tuple --"
 

@@ -1,0 +1,20 @@
+[package]
+name = "retro-panel-seal"
+description = "Host tool: turns the firmware ELF into a sealed UF2 (image length and CRC written into the seal) for the triple-redundant flash layout."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+name = "seal"
+
+[[bin]]
+name = "retro-panel-seal"
+path = "src/main.rs"
+
+[dependencies]
+fw-logic = { package = "retro-panel-fw-logic", path = "../logic" }
+
+[lints]
+workspace = true

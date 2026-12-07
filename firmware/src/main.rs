@@ -16,7 +16,7 @@
 //! [`Signal`](embassy_sync::signal::Signal). It never touches a
 //! peripheral, so a slow AI decision can never delay LED output or input.
 //!
-//! **Core 0: I/O.** Four tasks (five with `usb-log`):
+//! **Core 0: I/O.** Five tasks (six with `usb-log`):
 //! * [`panel::panel_task`]: takes the newest frame, runs the output
 //!   pipeline (brightness, gamma, current limit, layout) and streams it to
 //!   the LEDs with PIO0 + DMA; owns brightness and overlays.
@@ -24,6 +24,8 @@
 //! * [`watchdog::supervisor_task`]: feeds the hardware watchdog only while
 //!   both cores make progress.
 //! * [`status::status_led_task`]: the on-board RGB LED.
+//! * [`redundancy::scrub_task`]: checks one sector of the triple-redundant
+//!   firmware image per second and repairs it from the other copies.
 //! * `usb_log::usb_log_task` (feature `usb-log`): USB serial logging.
 //!
 //! All interrupts (PIO, DMA, timer alarm, USB) are enabled from core 0 and
@@ -39,9 +41,13 @@
 //! # Boot sequence
 //!
 //! 1. Initialise the HAL; read and clear the previous reset cause.
-//! 2. Collect entropy (core 0, blocking, bounded) and seed the PRNG.
-//! 3. Start core 1 with the seeded PRNG.
-//! 4. Run the core 0 tasks; the supervisor arms the watchdog.
+//! 2. Check and heal the firmware image ([`redundancy::boot_check`]):
+//!    vote on every protected sector and repair the odd copy out, or copy
+//!    a newly flashed build into the backups. This comes first so that the
+//!    least code possible runs before damage is repaired.
+//! 3. Collect entropy (core 0, blocking, bounded) and seed the PRNG.
+//! 4. Start core 1 with the seeded PRNG.
+//! 5. Run the core 0 tasks; the supervisor arms the watchdog.
 //!
 //! # Faults
 //!
@@ -58,6 +64,7 @@ mod input;
 mod ipc;
 mod panel;
 mod panic;
+mod redundancy;
 mod reset;
 mod sim;
 mod status;
@@ -72,7 +79,7 @@ use fw_logic::status::Health;
 use retro_engine::rng::Rng;
 use static_cell::{ConstStaticCell, StaticCell};
 
-use crate::board::Board;
+use crate::board::{Board, BoardFlash};
 
 /// Core 1's stack. Game state lives in the simulation task's static
 /// storage, not here; the stack only holds call frames, including the AI
@@ -110,7 +117,10 @@ fn main() -> ! {
         None => log::info!("boot: reset cause {reset_cause:?}"),
     }
 
-    let (seed, report) = entropy::gather(board.entropy, &[reset_cause.code()]);
+    let mut flash = BoardFlash::new_blocking(board.flash);
+    let scrub_seal = redundancy::boot_check(&mut flash);
+
+    let (seed, report) = entropy::gather(board.entropy, &mut flash, &[reset_cause.code()]);
     for (source, failure) in report.failed_sources() {
         log::warn!("entropy: {} unusable ({failure:?})", source.name());
     }
@@ -124,6 +134,7 @@ fn main() -> ! {
     let health = Health {
         entropy_degraded: report.degraded(),
         reset: reset_cause.abnormal(),
+        flash: ipc::FLASH_PROTECTION.get(),
     };
     let rng = Rng::from_seed(seed);
 
@@ -138,6 +149,9 @@ fn main() -> ! {
         spawn(spawner, input::button_task(board.button));
         spawn(spawner, status::status_led_task(board.status_led, health));
         spawn(spawner, watchdog::supervisor_task(watchdog));
+        if let Some(seal) = scrub_seal {
+            spawn(spawner, redundancy::scrub_task(flash, seal));
+        }
         #[cfg(feature = "usb-log")]
         spawn(spawner, usb_log::usb_log_task(board.usb));
     })
