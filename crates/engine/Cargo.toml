@@ -1,0 +1,12 @@
+[package]
+name = "retro-engine"
+description = "Hardware-independent display engine for the retro panel: colours, canvas, RNG, entropy conditioning, output pipeline and game sessions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

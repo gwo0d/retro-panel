@@ -1,0 +1,41 @@
+# Host-buildable workspace: the hardware-independent engine, the games and
+# their AI players, and a terminal simulator. The RP2040 firmware lives in
+# `firmware/` as a separate package (it targets thumbv6m-none-eabi and has its
+# own `.cargo/config.toml`), so `cargo test` here always runs on the host.
+[workspace]
+resolver = "3"
+members = ["crates/engine", "crates/games", "crates/sim"]
+exclude = ["firmware"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+retro-engine = { path = "crates/engine" }
+retro-games = { path = "crates/games" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Pixel-grid code converts between small integer types constantly; every such
+# cast is range-checked by construction, so these lints are pure noise here.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+cast_lossless = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+debug = true
+lto = "fat"
+codegen-units = 1
+opt-level = 3
